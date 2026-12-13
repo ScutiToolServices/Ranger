@@ -46,6 +46,16 @@ Send `Authorization: Bearer <token>`.
 
 A program on the same Docker network can use a shared token file instead: set `RANGER_INTERNAL_TOKEN_FILE` to a path. Ranger writes a random token there on first start and accepts it like any other token. It is not listed on the admin page. Citadel uses this.
 
+## Releases
+
+`run.bat release` publishes the version in `VERSION` to GitHub: the package (a wheel) and the service (a ZIP) on the Release `vX.Y.Z`, and the `release` branch. To always build the latest release with Docker:
+
+```yaml
+build: https://github.com/ScutiToolServices/Ranger.git#release
+```
+
+The wheel holds the package only. The admin page comes with the service.
+
 ## Use as a package
 
 ```python
