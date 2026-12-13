@@ -73,3 +73,7 @@ The stealth engine needs the `stealth` extra and its browser.
 ```
 uv run python -m pytest tests -q
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). Firecrawl Local, built into the Docker image, keeps its own AGPL-3.0 license.
