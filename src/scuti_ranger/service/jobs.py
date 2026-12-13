@@ -21,6 +21,7 @@ MAX_WAITING = 20
 TTL_SECONDS = 3600.0
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 500
+MAX_CRAWL_TIMEOUT = 300.0
 
 
 class QueueFull(Exception):
@@ -37,6 +38,7 @@ class Job:
     owner: str                      # SHA-256 of the token that made the job
     url: str
     limit: int
+    timeout: float = 300.0          # crawl time limit in seconds (0 < timeout <= 300)
     status: str = "queued"          # queued, running, done, failed, cancelled
     engine: str = ""
     complete: bool = False
@@ -88,8 +90,10 @@ class JobManager:
 
     # --- API surface ----------------------------------------------------------
 
-    async def create(self, owner: str, url: str, limit: int = DEFAULT_LIMIT) -> str:
+    async def create(self, owner: str, url: str, limit: int = DEFAULT_LIMIT, timeout: float = 300.0) -> str:
         """Queue a crawl for `owner` and return the job id. Raises QueueFull when the queue is full."""
+        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= MAX_CRAWL_TIMEOUT:
+            raise ValueError("timeout must be a positive number of at most 300.")
         if not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
             raise ValueError("limit must be a whole number from 1 to 500.")
         async with self._lock:
@@ -99,7 +103,7 @@ class JobManager:
             active = sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
             if active >= MAX_RUNNING + MAX_WAITING:
                 raise QueueFull()
-            job = Job(id=secrets.token_hex(16), owner=owner, url=url, limit=limit)
+            job = Job(id=secrets.token_hex(16), owner=owner, url=url, limit=limit, timeout=timeout)
             self._jobs[job.id] = job
             self._queue.put_nowait(job.id)
         return job.id
@@ -152,7 +156,7 @@ class JobManager:
             if job is None or job.status != "queued":
                 return
             job.status = "running"
-            job.task = asyncio.create_task(self._ranger.crawl(job.url, limit=job.limit, timeout=300.0))
+            job.task = asyncio.create_task(self._ranger.crawl(job.url, limit=job.limit, timeout=job.timeout))
         task = job.task
         try:
             await asyncio.wait({task})  # a cancelled job must not cancel this worker

@@ -14,6 +14,7 @@ from scuti_ranger.engines.scrapy_engine import ScrapyEngine
 from scuti_ranger.netguard import check_url, is_public_ip
 from scuti_ranger.proxy import GuardProxy
 from scuti_ranger.service import app as service
+from scuti_ranger.service import run
 from scuti_ranger.service.jobs import JobManager
 from scuti_ranger.service.store import SettingsStore
 
@@ -200,3 +201,20 @@ async def test_firecrawl_read_takes_the_page_from_data():
     page = await engine.read(URL, 10)
     assert (page.markdown, page.status, page.title) == ("body", 200, "T")
     await engine.close()
+
+
+def test_internal_token_is_the_only_extra_way_in(tmp_path, monkeypatch):
+    token_file = tmp_path / "shared" / "token"
+    monkeypatch.setenv("RANGER_INTERNAL_TOKEN_FILE", str(token_file))
+    token = run._load_internal_token()
+    assert token == token_file.read_text() and len(token) == 64
+    assert run._load_internal_token() == token  # kept across restarts
+    store = SettingsStore(tmp_path / "data")
+    store.save_settings(firecrawl_mode="off", scrapy_enabled=False, stealth_enabled=False)
+    with TestClient(service.create_app(store, internal_token=token)) as client:
+        body = {"url": URL, "timeout": 5}
+        for headers in ({"Authorization": "Bearer wrong"}, {"X-Internal-Token": b"\xff"}, {"Authorization": "Bearer "}):
+            assert client.post("/api/crawl", json=body, headers=headers).status_code == 401, headers
+        good = {"Authorization": f"Bearer {token}"}
+        assert client.post("/api/crawl", json=body, headers=good).status_code == 202
+        assert client.post("/api/crawl", json={"url": URL, "timeout": 301}, headers=good).status_code == 400

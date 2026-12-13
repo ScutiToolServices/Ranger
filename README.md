@@ -38,11 +38,13 @@ Send `Authorization: Bearer <token>`.
 | Route | Use |
 |---|---|
 | `POST /api/read` `{url, timeout?}` | one page |
-| `POST /api/crawl` `{url, limit?}` | start a crawl, returns `{id}` |
+| `POST /api/crawl` `{url, limit?, timeout?}` | start a crawl, returns `{id}`; `timeout` up to 300 s |
 | `GET /api/crawl/{id}` | status and pages; jobs are kept in memory for 1 hour |
 | `DELETE /api/crawl/{id}` | cancel |
 | `/mcp` | tools `tool_ranger_read`, `tool_ranger_crawl` |
 | `GET /health` | no token |
+
+A program on the same Docker network can use a shared token file instead: set `RANGER_INTERNAL_TOKEN_FILE` to a path. Ranger writes a random token there on first start and accepts it like any other token. It is not listed on the admin page. Citadel uses this.
 
 ## Use as a package
 

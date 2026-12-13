@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import time
@@ -41,6 +42,8 @@ MAX_NAME = 64
 ATTEMPTS = 5
 BLOCK_SECONDS = 60.0
 HEALTH_TTL = 10.0
+DEFAULT_CRAWL_TIMEOUT = 300.0
+MAX_CRAWL_TIMEOUT = 300.0
 
 
 class ApiError(Exception):
@@ -127,8 +130,9 @@ def build_bundle(settings) -> _RangerHolder:
 
 
 class App:
-    def __init__(self, store: SettingsStore) -> None:
+    def __init__(self, store: SettingsStore, internal_token: str | None = None) -> None:
         self._store = store
+        self._internal_token = internal_token or ""
         self._gate = AttemptGate()
         self._setup_gate = AttemptGate()
         self._setup_lock = asyncio.Lock()
@@ -235,8 +239,9 @@ class App:
         data = await _body(request)
         url = _require_url(data)
         limit = _require_limit(data.get("limit"))
+        timeout = _optional_crawl_timeout(data.get("timeout"))
         try:
-            job_id = await self._jobs.create(current_owner.get(), url, limit)
+            job_id = await self._jobs.create(current_owner.get(), url, limit, timeout=timeout)
         except ValueError as exc:
             raise ApiError(400, str(exc))
         except QueueFull:
@@ -360,6 +365,14 @@ def _optional_timeout(value) -> float:
     return float(value)
 
 
+def _optional_crawl_timeout(value) -> float:
+    if value is None:
+        return DEFAULT_CRAWL_TIMEOUT
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= MAX_CRAWL_TIMEOUT:
+        raise ApiError(400, "timeout must be a positive number.")
+    return float(value)
+
+
 def _require_limit(value) -> int:
     if value is None:
         return 20
@@ -437,16 +450,21 @@ def _token_from_scope(scope: dict) -> str:
 
 
 class TokenMiddleware:
-    """Require a named API token on /mcp and /api; store its hash as the caller's owner."""
+    """Require a named API token on /mcp and /api; store its hash as the caller's owner.
 
-    def __init__(self, app, store: SettingsStore) -> None:
+    The optional internal token (loaded once at start from `RANGER_INTERNAL_TOKEN_FILE`) is
+    accepted like a named token but is never listed on the admin page and never logged.
+    """
+
+    def __init__(self, app, store: SettingsStore, internal_token: str = "") -> None:
         self.app = app
         self._store = store
+        self._internal_token = internal_token
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") in ("http", "websocket") and _protected(scope.get("path", "")):
             token = _token_from_scope(scope)
-            if token and await asyncio.to_thread(self._store.check_token, token):
+            if token and await self._accepted(token):
                 owner_token = current_owner.set(_sha256(token))
                 try:
                     await self.app(scope, receive, send)
@@ -459,6 +477,14 @@ class TokenMiddleware:
             await send({"type": "http.response.body", "body": body})
             return
         await self.app(scope, receive, send)
+
+    async def _accepted(self, token: str) -> bool:
+        """True when `token` matches a named token or the internal token (never an empty one)."""
+        if not token:
+            return False
+        if self._internal_token and hmac.compare_digest(token.encode(), self._internal_token.encode()):
+            return True
+        return await asyncio.to_thread(self._store.check_token, token)
 
 
 class ErrorMiddleware:
@@ -487,8 +513,8 @@ class ErrorMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-def create_app(store: SettingsStore):
-    app = App(store)
+def create_app(store: SettingsStore, internal_token: str = ""):
+    app = App(store, internal_token=internal_token)
     base = build_mcp(app).streamable_http_app()
 
     base.router.routes.extend([
@@ -523,6 +549,6 @@ def create_app(store: SettingsStore):
                 await app.stop()
 
     base.router.lifespan_context = lifespan
-    base.add_middleware(TokenMiddleware, store=store)
+    base.add_middleware(TokenMiddleware, store=store, internal_token=internal_token)
     base.add_middleware(ErrorMiddleware)
     return base

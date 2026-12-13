@@ -106,7 +106,7 @@ With `engines=None`, `Ranger` builds them in this order: built-in Firecrawl, Scr
 
 ## Service
 
-Environment, only what is needed before start: `SERVICE_HOST` (default `127.0.0.1`, Docker sets `0.0.0.0`), `SERVICE_PORT` (`29406`), `SERVICE_DATA_DIR` (`.data`). Everything else is saved in SQLite in the data folder and edited on the admin page. Passwords and tokens are stored hashed; the remote Firecrawl token is encrypted with a key file in the data folder. The first admin password is set with a setup code printed to the log.
+Environment, only what is needed before start: `SERVICE_HOST` (default `127.0.0.1`, Docker sets `0.0.0.0`), `SERVICE_PORT` (`29406`), `SERVICE_DATA_DIR` (`.data`), and optionally `RANGER_INTERNAL_TOKEN_FILE` (a token file shared with another container; written on first start, accepted like a named token, never listed or logged). Everything else is saved in SQLite in the data folder and edited on the admin page. Passwords and tokens are stored hashed; the remote Firecrawl token is encrypted with a key file in the data folder. The first admin password is set with a setup code printed to the log.
 
 Settings (names used in the admin API):
 
@@ -130,7 +130,7 @@ Token: `Authorization: Bearer <token>` or `X-Internal-Token`. Errors are `{"erro
 |---|---|
 | `GET /health` | no auth, answers in under 6 s: `{"status":"ok","engines":{"firecrawl":bool,"scrapy":bool,"scrapling":bool}}` |
 | `POST /api/read` | `{url, timeout?}` gives `{url,title,status,markdown,engine,tried:[{engine,reason}]}`. 400 refused or bad, 404 page missing, 502 all failed |
-| `POST /api/crawl` | `{url, limit?}` (1 to 500, default 20) gives 202 `{id}`; 429 when the queue is full |
+| `POST /api/crawl` | `{url, limit?, timeout?}` (limit 1 to 500, default 20; timeout up to 300 s) gives 202 `{id}`; 429 when the queue is full |
 | `GET /api/crawl/{id}` | `{id,status,engine,complete,pages:[{url,title,status,markdown}],error,tried}`; status `queued`, `running`, `done`, `failed` or `cancelled` |
 | `DELETE /api/crawl/{id}` | `{ok: true}` |
 

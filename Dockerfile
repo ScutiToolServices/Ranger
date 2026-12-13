@@ -17,7 +17,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 ranger \
-    && install -d -o ranger -m 700 /data
+    && install -d -o ranger -m 700 /data \
+    && install -d -o ranger -m 700 /internal
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
