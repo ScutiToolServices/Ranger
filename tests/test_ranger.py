@@ -161,7 +161,9 @@ def test_service_setup_tokens_read_and_mcp(tmp_path, monkeypatch):
     store = SettingsStore(tmp_path)
     store.save_settings(firecrawl_mode="off", stealth_enabled=False)
     with TestClient(service.create_app(store), base_url="http://ranger.lan:29406") as client:
-        assert client.get("/health").json()["engines"] == {"firecrawl": False, "scrapy": True, "scrapling": False}
+        health = client.get("/health").json()
+        assert health["ready"] is True
+        assert health["engines"] == {"firecrawl": False, "scrapy": True, "scrapling": False}
         assert client.get("/").status_code == 200
         password = "correct horse battery"
         assert client.post("/admin/api/setup", json={"code": "no", "password": password}).status_code == 401

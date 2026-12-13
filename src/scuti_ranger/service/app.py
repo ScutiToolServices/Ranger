@@ -212,7 +212,8 @@ class App:
         return JSONResponse({"error": "The admin page is not installed."}, status_code=404)
 
     async def health(self, request: Request):
-        return JSONResponse({"status": "ok", "engines": await self._cached_engines()})
+        engines = await self._cached_engines()
+        return JSONResponse({"status": "ok", "ready": any(engines.values()), "engines": engines})
 
     async def api_read(self, request: Request):
         data = await _body(request)

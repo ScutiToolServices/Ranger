@@ -128,7 +128,7 @@ Token: `Authorization: Bearer <token>` or `X-Internal-Token`. Errors are `{"erro
 
 | Route | Body and reply |
 |---|---|
-| `GET /health` | no auth, answers in under 6 s: `{"status":"ok","engines":{"firecrawl":bool,"scrapy":bool,"scrapling":bool}}` |
+| `GET /health` | no auth, answers in under 6 s: `{"status":"ok","ready":bool,"engines":{"firecrawl":bool,"scrapy":bool,"scrapling":bool}}` (`ready`: at least one engine works) |
 | `POST /api/read` | `{url, timeout?}` gives `{url,title,status,markdown,engine,tried:[{engine,reason}]}`. 400 refused or bad, 404 page missing, 502 all failed |
 | `POST /api/crawl` | `{url, limit?, timeout?}` (limit 1 to 500, default 20; timeout up to 300 s) gives 202 `{id}`; 429 when the queue is full |
 | `GET /api/crawl/{id}` | `{id,status,engine,complete,pages:[{url,title,status,markdown}],error,tried}`; status `queued`, `running`, `done`, `failed` or `cancelled` |

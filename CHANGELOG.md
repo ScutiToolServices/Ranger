@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.1
+
+- `/health` also reports `ready`: true when at least one engine works.
+- The Compose health check waits 30 seconds before counting failures.
+- Added this changelog, the deployment page, the admin page guide and a test workflow.
+
+## 0.1.0
+
+First release.
+
+- Read and crawl pages with Firecrawl, Scrapy and Scrapling, falling back in that order.
+- HTTP API, MCP tools and an admin page. Private addresses are refused unless allowed.
+- Built-in Firecrawl Local, or a remote Firecrawl server.
+- `RANGER_INTERNAL_TOKEN_FILE` for a container that shares a token file.
+- The `scuti_ranger` package and the service are released together.

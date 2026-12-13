@@ -37,5 +37,6 @@ python tools\publish_live.py --release --dry-run || (pause & exit /b 1)
 choice /m "Publish this release to GitHub"
 if errorlevel 2 exit /b 0
 python tools\publish_live.py --release
+echo Releases: https://github.com/ScutiToolServices/Ranger/releases
 pause
 exit /b
