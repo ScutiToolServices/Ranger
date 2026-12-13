@@ -19,6 +19,8 @@ docker compose logs ranger
 
 Open `http://localhost:29406`, enter the setup code from the log and choose an admin password. Then make an access token. `.env` is optional (see `.env.example`).
 
+More: [deployment.md](deployment.md), [admin page guide](docs/guide-web-ui.md), [changelog](CHANGELOG.md).
+
 ## Run on this machine
 
 ```
