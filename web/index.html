@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranger — Admin</title>
+<style>
+  :root { color-scheme: light dark;
+    --bg: #f4f4f5; --card: #ffffff; --text: #18181b; --muted: #52525b;
+    --line: #8a8a93; --accent: #b3470f; --on-accent: #ffffff;
+    --bad: #b91c1c; --good: #166534; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18181b; --card: #242427; --text: #f4f4f5; --muted: #b8b8c0;
+      --line: #77777f; --accent: #f28a4b; --on-accent: #1c1008;
+      --bad: #fca5a5; --good: #86efac; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .shell { padding: 16px; display: grid; gap: 16px; grid-template-columns: 1fr; }
+  header { display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 1.25rem; margin: 0 0 2px; letter-spacing: -0.01em; }
+  .hint { color: var(--muted); font-size: .9rem; margin: 0 0 10px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  section { background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; font-size: .92rem; }
+  input[type=text], input[type=password], input[type=number], select {
+    width: 100%; min-height: 44px; padding: 8px 10px; font: inherit;
+    color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; }
+  input[type=number] { width: 120px; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; }
+  .check input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--accent); }
+  .check label { margin: 0; font-size: .92rem; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  button { min-height: 44px; min-width: 100px; padding: 8px 16px; font: inherit;
+    font-weight: 600; border-radius: 999px; border: 1px solid var(--accent);
+    background: var(--accent); color: var(--on-accent); cursor: pointer; }
+  button.plain { background: transparent; color: var(--text); border-color: var(--line); }
+  button.secondary { background: var(--card); color: var(--text); border-color: var(--line); }
+  button.danger { background: var(--bad); color: var(--on-accent); border-color: var(--bad); }
+  button:disabled { opacity: .6; cursor: progress; }
+  [role=status] { min-height: 1.5em; margin: 10px 0 0; font-size: .92rem; }
+  .bad { color: var(--bad); } .good { color: var(--good); } .neutral { color: var(--muted); }
+  code { display: block; overflow-wrap: anywhere; word-break: break-all; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88rem; }
+  .hint code { display: inline; padding: 1px 6px; }
+  pre { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--bg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: .88rem; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 340px;
+    overflow-y: auto; }
+  [hidden] { display: none !important; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; font-size: .82rem;
+    padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); }
+  .tag.ok { border-color: var(--good); color: var(--good);
+    background: color-mix(in srgb, var(--good), transparent 90%); }
+  .tag.no { border-color: var(--bad); color: var(--bad);
+    background: color-mix(in srgb, var(--bad), transparent 90%); }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line);
+    font-size: .92rem; }
+  th { font-weight: 700; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .04em; font-size: .78rem; }
+  tr:last-child td { border-bottom: none; }
+  .two-col { display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) {
+    .two-col { grid-template-columns: 1fr 1fr; }
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid currentColor;
+    border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div>
+      <h1>Ranger <span class="tag neutral" style="font-size:.72rem;vertical-align:middle">admin</span></h1>
+      <p class="hint" id="service-state">Service state: —</p>
+    </div>
+    <div class="bar">
+      <button type="button" class="secondary" id="btn-signout" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <!-- First-run setup -->
+  <section id="setup" hidden>
+    <h2>First run</h2>
+    <p class="hint">The setup code is printed to the service log (for Docker: <code>docker compose logs</code>).</p>
+    <form id="setup-form">
+      <label for="setup-code">Setup code</label>
+      <input id="setup-code" type="text" autocomplete="off" spellcheck="false" required>
+      <label for="setup-password">New admin password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required
+             aria-describedby="setup-password-rule">
+      <p class="hint" id="setup-password-rule">At least 12 characters. Kept in memory only.</p>
+      <div class="row"><button type="submit">Set password</button></div>
+      <p role="status"></p>
+    </form>
+  </section>
+
+  <!-- Sign in -->
+  <section id="signin" hidden>
+    <h2>Sign in</h2>
+    <form id="signin-form">
+      <label for="signin-password">Admin password</label>
+      <input id="signin-password" type="password" autocomplete="current-password" required>
+      <div class="row"><button type="submit">Sign in</button></div>
+      <p role="status"></p>
+    </form>
+  </section>
+
+  <!-- Admin -->
+  <div id="admin" hidden>
+    <div class="two-col">
+      <!-- Engine status -->
+      <section id="status-section">
+        <h2>Engine status</h2>
+        <p class="hint">Engine health and crawl jobs, from <code>GET /admin/api/status</code>.</p>
+        <table>
+          <thead><tr><th>Engine</th><th>Status</th></tr></thead>
+          <tbody id="status-engines"></tbody>
+        </table>
+        <p class="hint" id="status-jobs">Jobs: —</p>
+        <div class="row">
+          <button type="button" class="secondary" id="btn-refresh-status">Refresh</button>
+        </div>
+        <p class="hint" id="status-state" role="status"></p>
+      </section>
+
+      <!-- Engine settings -->
+      <section id="settings-section">
+        <h2>Engine settings</h2>
+        <p class="hint">Saved in the service database and edited here. Saving rebuilds the engine without restarting the process.</p>
+        <form id="settings-form">
+          <label for="mode">Firecrawl mode</label>
+          <select id="mode">
+            <option value="builtin">Built-in Firecrawl</option>
+            <option value="remote">Remote Firecrawl</option>
+            <option value="off">Off</option>
+          </select>
+          <p class="hint" id="mode-hint">Built-in uses the local firecrawl-local command.</p>
+          <label for="url">Remote Firecrawl URL</label>
+          <input id="url" type="text" placeholder="https://example.com">
+          <p class="hint">Only used when mode is remote.</p>
+          <label for="token">Remote Firecrawl token</label>
+          <input id="token" type="password" autocomplete="off">
+          <p class="hint" id="token-state">No token saved.</p>
+          <div class="check" id="remove-token-row" hidden>
+            <input id="remove-token" type="checkbox"><label for="remove-token">Remove the saved token</label>
+          </div>
+          <div class="check">
+            <input id="scrapy" type="checkbox"><label for="scrapy">Enable Scrapy engine</label>
+          </div>
+          <div class="check">
+            <input id="stealth" type="checkbox"><label for="stealth">Enable stealth (Scrapling)</label>
+          </div>
+          <label for="concurrency">Stealth concurrency (1&ndash;4)</label>
+          <input id="concurrency" type="number" min="1" max="4">
+          <div class="check">
+            <input id="allow-private" type="checkbox"><label for="allow-private">Allow private and LAN addresses</label>
+          </div>
+          <p class="hint">A page with hidden instructions can steer an agent to internal addresses.</p>
+          <div class="row"><button type="submit">Save settings</button></div>
+          <p role="status"></p>
+        </form>
+      </section>
+    </div>
+
+    <!-- Access tokens -->
+    <section id="tokens-section">
+      <h2>Access tokens</h2>
+      <p class="hint">Tokens are used with <code>Authorization: Bearer &lt;token&gt;</code> on <code>/api/read</code>, <code>/api/crawl</code> and the MCP endpoint.</p>
+      <form id="new-token-form">
+        <label for="new-token-name">Token name</label>
+        <input id="new-token-name" type="text" placeholder="e.g. crawl bot" required>
+        <div class="row"><button type="submit">Make new token</button></div>
+        <p role="status"></p>
+      </form>
+      <div id="new-token-shown" hidden style="margin-top:12px">
+        <label>New token, shown only now</label>
+        <code id="new-token-value"></code>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="plain" id="copy-token">Copy</button>
+          <button type="button" class="plain secondary" id="done-token">Done</button>
+        </div>
+        <p class="hint" id="new-token-state">The token is kept in memory only and will not be shown again.</p>
+      </div>
+      <p id="tokens-state" role="status"></p>
+      <table id="tokens-table" hidden>
+        <thead><tr><th>Name</th><th>Created</th><th style="width:18%">Revoke</th></tr></thead>
+        <tbody id="tokens-list"></tbody>
+      </table>
+      <p class="hint" id="tokens-empty" hidden>No tokens yet. Every API call is refused without one.</p>
+    </section>
+
+    <!-- Try it -->
+    <section id="tryit-section">
+      <h2>Try it</h2>
+      <p class="hint">POST <code>/api/read</code> with a URL you type. The result is shown as plain text, never as HTML.</p>
+      <form id="tryit-form">
+        <label for="tryit-token">Access token</label>
+        <input id="tryit-token" type="password" autocomplete="off" required>
+        <label for="tryit-url">URL</label>
+        <input id="tryit-url" type="text" placeholder="https://example.com" required>
+        <label for="tryit-timeout">Timeout (seconds, optional)</label>
+        <input id="tryit-timeout" type="number" min="1" placeholder="120">
+        <div class="row"><button type="submit">Read</button></div>
+        <p role="status"></p>
+      </form>
+      <pre id="tryit-out" hidden></pre>
+    </section>
+
+    <!-- Change password -->
+    <section id="password-section">
+      <h2>Change password</h2>
+      <form id="password-form">
+        <label for="changed-password">New admin password</label>
+        <input id="changed-password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+        <p class="hint">At least 12 characters. Kept in memory only.</p>
+        <div class="row">
+          <button type="submit">Change password</button>
+          <button type="button" class="plain" id="btn-signout-form">Sign out</button>
+        </div>
+        <p role="status"></p>
+      </form>
+    </section>
+  </div>
+</div>
+<script>
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+// Admin password and tokens are kept in memory only (a plain variable, never persisted).
+let password = "";
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[c]);
+}
+
+// Relative URLs (no leading slash) so the page works behind a path prefix, e.g. ServiceHub.
+async function api(path, method = "GET", body, admin = true, token = "") {
+  const headers = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (admin && password) headers["X-Admin-Password"] = password;
+  if (body) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body && JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await response.json(); } catch {}
+  if (!response.ok) throw Object.assign(
+    new Error(data.error || `Request failed (${response.status}).`),
+    { status: response.status }
+  );
+  return data;
+}
+
+function say(form, text, kind = "good") {
+  const line = form.querySelector("[role=status]");
+  if (line) { line.textContent = text; line.className = kind; }
+}
+
+function sayId(id, text, kind = "good") {
+  const line = $(id);
+  if (line) { line.textContent = text; line.className = kind; }
+}
+
+function show(view) {
+  for (const id of ["setup", "signin", "admin"]) $(id).hidden = id !== view;
+  $("btn-signout").hidden = view !== "admin";
+  $("btn-signout-form").hidden = view !== "admin";
+}
+
+function setBusy(button, busy) {
+  // Keep the button's size while busy: capture width, show a spinner, never resize or move neighbours.
+  if (!button) return;
+  if (busy) {
+    button.dataset.html = button.innerHTML;
+    button.style.width = button.offsetWidth + "px";
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner" aria-hidden="true"></span>';
+  } else {
+    button.disabled = false;
+    button.style.width = "";
+    button.innerHTML = button.dataset.html || "";
+    delete button.dataset.html;
+  }
+}
+
+function submit(id, work) {
+  const form = $(id);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button[type=submit]");
+    setBusy(button, true);
+    say(form, "Working…", "");
+    try {
+      const message = await work();
+      say(form, message || "", "good");
+    } catch (error) {
+      if (error.status === 401 && id !== "signin-form" && id !== "setup-form") {
+        signOut(error.message || "Session expired. Please sign in again.");
+      } else {
+        say(form, error.message || "Request failed.", "bad");
+      }
+    } finally {
+      setBusy(button, false);
+    }
+  });
+}
+
+// Generic confirmation dialog. Primary button confirms and is focused by default
+// (showModal() honours autofocus). A destructive confirm focuses Cancel instead.
+function confirmDialog({ title, text, confirmLabel = "Confirm", cancelLabel = "Cancel",
+                         confirmKind = "", focusCancel = false }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.innerHTML = `<form method="dialog" style="margin:0;display:contents">
+      <div style="padding:16px 16px 12px">
+        <h3 style="margin:0 0 8px;font-size:1.05rem">${escapeHtml(title)}</h3>
+        <p style="margin:0 0 14px">${escapeHtml(text)}</p>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="plain secondary" data-cancel>${escapeHtml(cancelLabel)}</button>
+        <button type="submit" class="${confirmKind}" data-confirm${focusCancel ? "" : " autofocus"}>
+          ${escapeHtml(confirmLabel)}
+        </button>
+      </div>
+    </form>`;
+    document.body.appendChild(dlg);
+    const cancel = dlg.querySelector("[data-cancel]");
+    const settle = (value) => {
+      if (settle.done) return;
+      settle.done = true;
+      dlg.close();
+      dlg.remove();
+      resolve(value);
+    };
+    cancel.addEventListener("click", () => settle(false));
+    dlg.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      settle(true);
+    });
+    dlg.addEventListener("close", () => { if (!settle.done) settle(false); });
+    dlg.showModal();
+    if (focusCancel) cancel.focus();
+  });
+}
+
+async function health() {
+  try {
+    const data = await (await fetch("health")).json();
+    $("service-state").textContent = "Service reachable.";
+  } catch {
+    $("service-state").textContent = "Service cannot be reached.";
+  }
+}
+
+async function enterAdmin() {
+  await loadSettings();
+  await loadStatus();
+  await loadTokens();
+  show("admin");
+}
+
+function signOut(message = "") {
+  password = "";
+  $("new-token-value").textContent = "";
+  $("new-token-shown").hidden = true;
+  $("tryit-token").value = "";
+  show("signin");
+  say($("signin-form"), message, "bad");
+}
+
+// ---------- Settings ----------
+
+async function loadSettings() {
+  const settings = await api("admin/api/settings");
+  $("mode").value = settings.firecrawl_mode || "builtin";
+  $("url").value = settings.firecrawl_url || "";
+  $("token").value = "";
+  sayId("token-state", settings.firecrawl_token_set
+    ? "A token is saved. Leave empty to keep it."
+    : "No token saved.", "neutral");
+  $("remove-token-row").hidden = !settings.firecrawl_token_set;
+  $("scrapy").checked = settings.scrapy_enabled !== false;
+  $("stealth").checked = settings.stealth_enabled !== false;
+  $("concurrency").value = settings.stealth_concurrency != null ? settings.stealth_concurrency : 1;
+  $("allow-private").checked = settings.allow_private === true;
+  $("mode-hint").textContent = settings.firecrawl_mode === "remote"
+    ? "Remote sends pages to an external Firecrawl instance."
+    : "Built-in uses the local firecrawl-local command.";
+}
+
+submit("settings-form", async () => {
+  const body = {
+    firecrawl_mode: $("mode").value,
+    firecrawl_url: $("url").value,
+    scrapy_enabled: $("scrapy").checked,
+    stealth_enabled: $("stealth").checked,
+    stealth_concurrency: Number($("concurrency").value || 1),
+    allow_private: $("allow-private").checked,
+  };
+  if ($("remove-token").checked) {
+    body.firecrawl_token = "";
+  } else if ($("token").value) {
+    body.firecrawl_token = $("token").value;
+  }
+  await api("admin/api/settings", "PUT", body);
+  $("remove-token").checked = false;
+  await loadSettings();
+  setTimeout(loadStatus, 1500);
+  return "Saved. The engine is restarting.";
+});
+
+// ---------- Engine status ----------
+
+async function loadStatus() {
+  try {
+    const data = await api("admin/api/status");
+    const engines = data.engines || {};
+    const tbody = $("status-engines");
+    tbody.innerHTML = "";
+    for (const [name, ok] of Object.entries(engines)) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${escapeHtml(name)}</td>
+        <td><span class="tag ${ok ? "ok" : "no"}">${ok ? "Online" : "Offline"}</span></td>`;
+      tbody.appendChild(tr);
+    }
+    const jobs = data.jobs || {};
+    sayId("status-jobs", `Jobs: ${jobs.running ?? 0} running, ${jobs.queued ?? 0} queued`, "neutral");
+    sayId("status-state", "");
+  } catch (error) {
+    sayId("status-state", error.message || "Status unavailable.", "bad");
+  }
+}
+$("btn-refresh-status").addEventListener("click", loadStatus);
+
+// ---------- Access tokens ----------
+
+async function loadTokens() {
+  const data = await api("admin/api/tokens");
+  const tokens = data.tokens || [];
+  const table = $("tokens-table");
+  const empty = $("tokens-empty");
+  const tbody = $("tokens-list");
+  tbody.innerHTML = "";
+  for (const token of tokens) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${escapeHtml(token.name)}</td>
+      <td class="mono" style="font-size:.82rem">${escapeHtml(new Date(token.created * 1000).toLocaleString())}</td>
+      <td style="text-align:right"><button type="button" class="plain" data-revoke="${escapeHtml(token.id)}">Revoke</button></td>`;
+    tbody.appendChild(tr);
+  }
+  table.hidden = tokens.length === 0;
+  empty.hidden = tokens.length !== 0;
+}
+$("tokens-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-revoke]");
+  if (!button) return;
+  const id = button.getAttribute("data-revoke");
+  const name = button.closest("tr").querySelector("td").textContent;
+  const ok = await confirmDialog({
+    title: "Revoke token",
+    text: `Revoke access token "${name}"? It cannot be used again.`,
+    confirmLabel: "Revoke",
+    cancelLabel: "Cancel",
+    confirmKind: "danger",
+    focusCancel: true,
+  });
+  if (!ok) return;
+  setBusy(button, true);
+  try {
+    await api(`admin/api/tokens/${id}`, "DELETE");
+    await loadTokens();
+  } catch (error) {
+    sayId("tokens-state", error.message || "Revoke failed.", "bad");
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+submit("new-token-form", async () => {
+  const name = $("new-token-name").value.trim();
+  const data = await api("admin/api/tokens", "POST", { name });
+  $("new-token-value").textContent = data.token;
+  $("new-token-shown").hidden = false;
+  $("new-token-name").value = "";
+  await loadTokens();
+  sayId("new-token-state", "The token is kept in memory only and will not be shown again.", "neutral");
+  return "New token created. Copy it now — it is shown only once.";
+});
+
+$("copy-token").addEventListener("click", async () => {
+  const value = $("new-token-value").textContent;
+  try {
+    await navigator.clipboard.writeText(value);
+    sayId("new-token-state", "Copied.", "good");
+  } catch {
+    getSelection().selectAllChildren($("new-token-value"));
+    sayId("new-token-state", "Selected. Press Ctrl+C.", "");
+  }
+});
+$("done-token").addEventListener("click", () => {
+  $("new-token-shown").hidden = true;
+  $("new-token-value").textContent = "";
+});
+
+// ---------- Try it (POST /api/read, plain text output only) ----------
+
+submit("tryit-form", async () => {
+  const out = $("tryit-out");
+  out.hidden = true;
+  out.textContent = "";
+  try {
+    const body = { url: $("tryit-url").value.trim() };
+    const timeout = $("tryit-timeout").value;
+    if (timeout) body.timeout = Number(timeout);
+    const data = await api("api/read", "POST", body, false, $("tryit-token").value.trim());
+    let text = "";
+    text += `URL: ${data.url}\n`;
+    text += `Title: ${data.title || ""}\n`;
+    text += `Status: ${data.status}\n`;
+    text += `Engine: ${data.engine}\n`;
+    if (data.tried && data.tried.length) {
+      text += `Attempts:\n`;
+      for (const attempt of data.tried) {
+        text += `  - ${attempt.engine}: ${attempt.reason}\n`;
+      }
+    }
+    text += `\n--- Markdown ---\n`;
+    text += data.markdown || "";
+    // Plain text only: never insert as HTML.
+    out.textContent = text;
+    out.hidden = false;
+    return "Read complete.";
+  } catch (error) {
+    out.textContent = "Error: " + (error.message || "Request failed.");
+    out.hidden = false;
+    // Not rethrown: a 401 here means a bad access token, not an expired admin session.
+    return "";
+  }
+});
+
+// ---------- Change password ----------
+
+submit("password-form", async () => {
+  await api("admin/api/password", "POST", { password: $("changed-password").value });
+  password = $("changed-password").value;
+  $("changed-password").value = "";
+  return "Password changed.";
+});
+
+// ---------- First-run setup ----------
+
+submit("setup-form", async () => {
+  await api("admin/api/setup", "POST", {
+    code: $("setup-code").value,
+    password: $("setup-password").value,
+  });
+  password = $("setup-password").value;
+  await enterAdmin();
+  return "";
+});
+
+// ---------- Sign in ----------
+
+submit("signin-form", async () => {
+  password = $("signin-password").value;
+  await enterAdmin();
+  $("signin-password").value = "";
+  return "";
+});
+
+$("btn-signout").addEventListener("click", () => signOut());
+$("btn-signout-form").addEventListener("click", () => signOut());
+
+// ---------- Boot ----------
+
+(async () => {
+  health();
+  try {
+    const state = await api("admin/api/state");
+    if (state.needs_setup) { show("setup"); return; }
+    if (password) { await enterAdmin(); return; }
+    show("signin");
+  } catch (error) {
+    if (error.status !== 401) $("service-state").textContent = error.message;
+    show("signin");
+  }
+})();
+</script>
+</body>
+</html>

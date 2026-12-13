@@ -1,0 +1,35 @@
+# Ranger with an admin page. Start: docker compose up -d --build
+# Settings are made on the admin page. .env is optional (see .env.example).
+services:
+  ranger:
+    build:
+      context: .
+      args:
+        FIRECRAWL_LOCAL_VERSION: ${SERVICE_VERSION:-0.1.1}
+    image: ranger:latest
+    container_name: ranger
+    restart: unless-stopped
+    stop_grace_period: 40s
+    init: true  # reaps Chromium child processes
+    shm_size: 1gb  # Chromium crashes with the 64 MB default
+    security_opt:
+      # Docker defaults plus the user namespace calls the Chrome sandbox needs (from microsoft/playwright).
+      - seccomp:./seccomp_profile.json
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${SERVICE_BIND:-0.0.0.0}:${SERVICE_PORT:-29406}:29406"
+    environment:
+      - SERVICE_HOST=0.0.0.0
+      - SERVICE_DATA_DIR=/data
+    volumes:
+      - ranger_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:29406/health', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ranger_data:

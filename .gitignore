@@ -1,0 +1,19 @@
+# Python
+.venv/
+.venv_*/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Runtime data, secrets and local settings
+.data/
+.env
+.env.*
+!.env.example
+secrets/
+.secrets/
+.python-version
