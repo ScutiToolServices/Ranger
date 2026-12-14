@@ -22,7 +22,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project --extra service --extra stealth
+RUN uv sync --frozen --no-dev --no-cache --no-install-project --extra service --extra stealth
 
 # Scrapling's Chromium: install-deps uses apt (needs root); the browser binary
 # is installed as the ranger user below so it lands in the ranger user's cache.
