@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- The Docker image no longer holds uv's download cache, so it is smaller.
+
 ## 0.1.1
 
 - `/health` also reports `ready`: true when at least one engine works.
