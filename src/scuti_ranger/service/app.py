@@ -373,7 +373,11 @@ class App:
         name = data.get("name")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
             raise ApiError(400, f"The name takes 1 to {MAX_NAME} characters.")
-        token_id, token = await asyncio.to_thread(self._store.create_token, name.strip())
+        expires_days = data.get("expires_days")
+        if "expires_days" in data and (type(expires_days) is not int or not 1 <= expires_days <= 3650):
+            raise ApiError(400, "Expiry must be an integer from 1 to 3650 days.")
+        token_id, token = await asyncio.to_thread(
+            self._store.create_token, name.strip(), expires_days)
         return JSONResponse({"id": token_id, "token": token}, headers={"Cache-Control": "no-store"})
 
     async def admin_token_delete(self, request: Request):

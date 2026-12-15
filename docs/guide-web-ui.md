@@ -31,7 +31,9 @@ Name a token and press **Make new token**. It is shown once. Callers send it as 
 
 ## Try it
 
-Enter a token and a URL and press **Read**. The result is shown as plain text.
+Press **Read**. The token, URL and timeout are already filled in. The result is shown as plain text.
+
+Signing in makes a token named `playground (temporary)`. It expires after 1 day and is removed on sign-out. Type another token in the field to test that one instead.
 
 ## Change password
 

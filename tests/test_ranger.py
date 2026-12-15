@@ -1,6 +1,8 @@
 """Ranger: fallback chain, address guard, proxy, Scrapy engine, jobs and service routes."""
 
 import asyncio
+import hashlib
+import sqlite3
 import time
 
 import httpx
@@ -287,3 +289,28 @@ def test_search_route_and_settings(tmp_path, monkeypatch):
         reply = client.post("/api/search", json={"query": " q "}, headers=auth)
     assert reply.json() == {"query": "q", "results": [{"title": "T", "url": "https://a.test", "snippet": "s",
                                                        "markdown": ""}]}
+
+
+def test_token_expiry_and_old_database_migration(tmp_path):
+    old = sqlite3.connect(tmp_path / "ranger.db")
+    old.execute("CREATE TABLE tokens (id TEXT PRIMARY KEY, name TEXT, created INTEGER NOT NULL, token_hash TEXT NOT NULL)")
+    old.execute("INSERT INTO tokens VALUES ('a', 'old', 1, ?)", (hashlib.sha256(b"kept").hexdigest(),))
+    old.commit()
+    old.close()
+    store = SettingsStore(tmp_path)
+    assert store.check_token("kept") and store.list_tokens()[0]["expires"] is None
+    store.set_password("correct horse battery")
+    admin = {"X-Admin-Password": "correct horse battery"}
+    with TestClient(service.create_app(store)) as client:
+        for bad in (0, 3651, "1", True, None):
+            reply = client.post("/admin/api/tokens", headers=admin, json={"name": "t", "expires_days": bad})
+            assert reply.status_code == 400, bad
+        made = client.post("/admin/api/tokens", headers=admin,
+                           json={"name": "playground (temporary)", "expires_days": 1}).json()["token"]
+        assert store.check_token(made)
+        db = sqlite3.connect(tmp_path / "ranger.db")
+        db.execute("UPDATE tokens SET expires = ? WHERE name != 'old'", (int(time.time()) - 1,))
+        db.commit()
+        db.close()
+        assert client.post("/api/read", headers={"Authorization": f"Bearer {made}"},
+                           json={"url": URL}).status_code == 401

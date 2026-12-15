@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- **Try it** works without pasting a token: the admin page makes a temporary one that expires after 1 day.
+- Tokens can have an expiry (`expires_days` on the admin API). Existing tokens never expire.
+- Inputs have default values or placeholders.
+
 ## 0.2.0
 
 - Web search through SearXNG: `POST /api/search`, the MCP tool `tool_ranger_search` and `Ranger.search` in the package.

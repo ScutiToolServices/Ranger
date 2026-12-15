@@ -164,8 +164,8 @@ Header `X-Admin-Password`, except `state` and `setup`. Wrong tries are limited (
 | `GET /admin/api/state` | `{needs_setup}` |
 | `POST /admin/api/setup` | `{code, password}` |
 | `GET`, `PUT /admin/api/settings` | the settings above, with `firecrawl_token_set` in place of the token. `PUT` without `firecrawl_token` keeps it; `""` removes it |
-| `GET /admin/api/tokens` | `{tokens:[{id,name,created}]}` |
-| `POST /admin/api/tokens` | `{name}` gives `{id,token}`, shown once |
+| `GET /admin/api/tokens` | `{tokens:[{id,name,created,expires}]}` (`expires`: unix seconds or null) |
+| `POST /admin/api/tokens` | `{name, expires_days?}` (1 to 3650) gives `{id,token}`, shown once |
 | `DELETE /admin/api/tokens/{id}` | `{ok: true}` |
 | `POST /admin/api/password` | `{password}` (12 to 200 characters) |
 | `GET /admin/api/status` | `{engines:{name:bool},jobs:{running,queued}}` |
