@@ -12,6 +12,7 @@ import contextlib
 import hmac
 import json
 import logging
+import os
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,10 +26,12 @@ from scuti_ranger.engines.firecrawl import FirecrawlEngine
 from scuti_ranger.engines.scrapy_engine import ScrapyEngine
 from scuti_ranger.engines.scrapling_engine import ScraplingEngine
 from scuti_ranger.proxy import GuardProxy
+from scuti_ranger.search import SearxngSearch
+from scuti_ranger.types import SearchError
 
 from .jobs import JobManager, JobNotFound, QueueFull
 from .mcp_server import build_mcp, current_owner
-from .store import FIRECRAWL_MODES, SettingsStore, _sha256
+from .store import FIRECRAWL_MODES, SEARCH_MODES, SettingsStore, _sha256
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,11 @@ BLOCK_SECONDS = 60.0
 HEALTH_TTL = 10.0
 DEFAULT_CRAWL_TIMEOUT = 300.0
 MAX_CRAWL_TIMEOUT = 300.0
+DEFAULT_SEARCH_LIMIT = 5
+MAX_SEARCH_LIMIT = 20
+MAX_SEARCH_TIMEOUT = 90.0
+SEARCH_TOPICS = ("general", "news")
+MAX_READ_DEPTH = 5
 
 
 class ApiError(Exception):
@@ -76,10 +84,11 @@ class AttemptGate:
 class _RangerHolder:
     """A Ranger plus the engines it was built with, tracking in-flight calls so `close` waits for them."""
 
-    def __init__(self, ranger: Ranger, engines: dict, proxy) -> None:
+    def __init__(self, ranger: Ranger, engines: dict, proxy, searcher=None) -> None:
         self.ranger = ranger
         self.engines = engines
         self._proxy = proxy
+        self._searcher = searcher
         self._lock = asyncio.Lock()
         self._running = 0
         self._idle = asyncio.Event()
@@ -91,12 +100,29 @@ class _RangerHolder:
     async def crawl(self, url: str, limit: int = 20, timeout: float = 300.0):
         return await self._tracked(self.ranger.crawl, url, limit, timeout)
 
-    async def _tracked(self, method, *args):
+    async def search(self, query: str, limit: int = 5, topic: str = "general",
+                     read: int = 0, timeout: float = 90.0):
+        return await self._tracked(self.ranger.search, query, limit=limit, topic=topic,
+                                   read=read, timeout=timeout)
+
+    @property
+    def has_search(self) -> bool:
+        return self._searcher is not None
+
+    async def search_available(self) -> bool:
+        if self._searcher is None:
+            return False
+        try:
+            return bool(await asyncio.wait_for(self._searcher.available(), timeout=4.0))
+        except Exception:
+            return False
+
+    async def _tracked(self, method, *args, **kwargs):
         async with self._lock:
             self._running += 1
             self._idle.clear()
         try:
-            return await method(*args)
+            return await method(*args, **kwargs)
         finally:
             async with self._lock:
                 self._running -= 1
@@ -106,9 +132,20 @@ class _RangerHolder:
     async def close(self) -> None:
         """Wait for the running calls on this Ranger to finish, then close the Ranger and its proxy."""
         await self._idle.wait()
-        await self.ranger.close()
+        await self.ranger.close()  # closes the searcher too
         if self._proxy is not None:
             await self._proxy.close()
+
+
+def _build_searcher(settings):
+    """The search connector per mode: remote uses search_url, builtin uses SERVICE_SEARXNG_URL."""
+    if settings.search_mode == "remote" and settings.search_url:
+        return SearxngSearch(settings.search_url)
+    if settings.search_mode == "builtin":
+        env_url = os.environ.get("SERVICE_SEARXNG_URL", "").strip()
+        if env_url:
+            return SearxngSearch(env_url)
+    return None
 
 
 def build_bundle(settings) -> _RangerHolder:
@@ -125,8 +162,9 @@ def build_bundle(settings) -> _RangerHolder:
         engines.append(ScrapyEngine(proxy))
     if settings.stealth_enabled:
         engines.append(ScraplingEngine(proxy, max_concurrent=settings.stealth_concurrency))
-    ranger = Ranger(engines=engines, allow_private=settings.allow_private)
-    return _RangerHolder(ranger, {engine.name: engine for engine in engines}, proxy)
+    searcher = _build_searcher(settings)
+    ranger = Ranger(engines=engines, allow_private=settings.allow_private, searcher=searcher)
+    return _RangerHolder(ranger, {engine.name: engine for engine in engines}, proxy, searcher)
 
 
 class App:
@@ -174,6 +212,10 @@ class App:
     async def ranger_crawl(self, url: str, limit: int = 20, timeout: float = 90.0):
         return await self._bundle.crawl(url, limit, timeout)
 
+    async def ranger_search(self, query: str, limit: int = 5, topic: str = "general",
+                            read: int = 0, timeout: float = 90.0):
+        return await self._bundle.search(query, limit=limit, topic=topic, read=read, timeout=timeout)
+
     # --- lifecycle ---------------------------------------------------------------
 
     async def start(self) -> None:
@@ -212,8 +254,36 @@ class App:
         return JSONResponse({"error": "The admin page is not installed."}, status_code=404)
 
     async def health(self, request: Request):
-        engines = await self._cached_engines()
-        return JSONResponse({"status": "ok", "ready": any(engines.values()), "engines": engines})
+        bundle = self._bundle
+        engines, search = await asyncio.gather(
+            self._cached_engines(), bundle.search_available() if bundle else asyncio.sleep(0, result=False)
+        )
+        return JSONResponse({"status": "ok", "ready": any(engines.values()), "engines": engines,
+                             "search": search})
+
+    async def api_search(self, request: Request):
+        data = await _body(request)
+        query = _require_search_query(data)
+        limit = _optional_search_limit(data.get("limit"))
+        topic = _optional_search_topic(data.get("topic"))
+        read = _optional_search_read(data.get("read"))
+        timeout = _optional_search_timeout(data.get("timeout"))
+        if not self._bundle or not self._bundle.has_search:
+            raise ApiError(503, "Search is not set up. Set it on the admin page.")
+        try:
+            hits = await self._bundle.search(query, limit=limit, topic=topic, read=read, timeout=timeout)
+        except SearchError as exc:
+            if exc.reason == "unavailable":
+                raise ApiError(503, "Search is not set up. Set it on the admin page.") from None
+            raise ApiError(502, "The search failed.") from None
+        except Exception:
+            logger.exception("search failed")
+            raise ApiError(500, "The search failed.") from None
+        return JSONResponse({
+            "query": query,
+            "results": [{"title": h.title, "url": h.url, "snippet": h.snippet, "markdown": h.markdown}
+                        for h in hits],
+        })
 
     async def api_read(self, request: Request):
         data = await _body(request)
@@ -291,6 +361,8 @@ class App:
             "stealth_enabled": s.stealth_enabled,
             "stealth_concurrency": s.stealth_concurrency,
             "allow_private": s.allow_private,
+            "search_mode": s.search_mode,
+            "search_url": s.search_url,
         })
 
     async def admin_tokens(self, request: Request):
@@ -317,15 +389,23 @@ class App:
 
     async def admin_status(self, request: Request):
         await self._require_admin(request)
-        return JSONResponse({
-            "engines": await self._cached_engines(),
-            "jobs": await self._jobs.counts(),
-        })
+        bundle = self._bundle
+        engines, search, jobs = await asyncio.gather(
+            self._cached_engines(), bundle.search_available() if bundle else asyncio.sleep(0, result=False),
+            self._jobs.counts(),
+        )
+        return JSONResponse({"engines": engines, "search": search, "jobs": jobs})
 
     # --- helpers -----------------------------------------------------------------
 
     async def _save_settings(self, data: dict) -> None:
         _validate_settings(data)
+        current = await asyncio.to_thread(self._store.ranger_settings)
+        # remote search needs a URL in the merged result: a PUT may set the mode and URL apart
+        mode = data.get("search_mode", current.search_mode)
+        url = data.get("search_url", current.search_url)
+        if mode == "remote" and not url:
+            raise ApiError(400, "search_mode remote needs a search_url.")
         try:
             await asyncio.to_thread(
                 self._store.save_settings,
@@ -336,6 +416,8 @@ class App:
                 stealth_enabled=data.get("stealth_enabled"),
                 stealth_concurrency=data.get("stealth_concurrency"),
                 allow_private=data.get("allow_private"),
+                search_mode=data.get("search_mode"),
+                search_url=data.get("search_url"),
             )
         except ValueError as exc:
             raise ApiError(400, str(exc))
@@ -396,6 +478,50 @@ def _new_password(value) -> str:
     return value
 
 
+def _require_search_query(data: dict) -> str:
+    value = data.get("query")
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 500:
+        raise ApiError(400, "Send a query of 1 to 500 characters.")
+    return value.strip()
+
+
+def _optional_search_limit(value) -> int:
+    if value is None:
+        return DEFAULT_SEARCH_LIMIT
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ApiError(400, f"limit must be a whole number from 1 to {MAX_SEARCH_LIMIT}.")
+    if isinstance(value, float) and not value.is_integer():
+        raise ApiError(400, f"limit must be a whole number from 1 to {MAX_SEARCH_LIMIT}.")
+    limit = int(value)
+    if not 1 <= limit <= MAX_SEARCH_LIMIT:
+        raise ApiError(400, f"limit must be a whole number from 1 to {MAX_SEARCH_LIMIT}.")
+    return limit
+
+
+def _optional_search_topic(value) -> str:
+    if value is None:
+        return "general"
+    if value not in SEARCH_TOPICS:
+        raise ApiError(400, "topic must be general or news.")
+    return value
+
+
+def _optional_search_read(value) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_READ_DEPTH:
+        raise ApiError(400, f"read must be a whole number from 0 to {MAX_READ_DEPTH}.")
+    return value
+
+
+def _optional_search_timeout(value) -> float:
+    if value is None:
+        return MAX_SEARCH_TIMEOUT
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= MAX_SEARCH_TIMEOUT:
+        raise ApiError(400, f"timeout must be a positive number of at most {MAX_SEARCH_TIMEOUT:g}.")
+    return float(value)
+
+
 def _validate_settings(data: dict) -> None:
     if "firecrawl_mode" in data and not isinstance(data["firecrawl_mode"], str):
         raise ApiError(400, "firecrawl_mode must be builtin, remote or off.")
@@ -418,6 +544,22 @@ def _validate_settings(data: dict) -> None:
             raise ApiError(400, "stealth_concurrency must be a whole number from 1 to 4.")
     if "firecrawl_mode" in data and data["firecrawl_mode"] not in FIRECRAWL_MODES:
         raise ApiError(400, "firecrawl_mode must be builtin, remote or off.")
+    if "search_mode" in data and not isinstance(data["search_mode"], str):
+        raise ApiError(400, "search_mode must be builtin, remote or off.")
+    if "search_url" in data and not isinstance(data["search_url"], str):
+        raise ApiError(400, "search_url must be a text address.")
+    if data.get("search_url"):
+        try:
+            parts = urlsplit(data["search_url"])
+            valid = (parts.scheme in ("http", "https") and parts.hostname and
+                     parts.username is None and parts.password is None and
+                     not parts.query and not parts.fragment and parts.port != 0)
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ApiError(400, "search_url must be a credential-free http or https base address.")
+    if "search_mode" in data and data["search_mode"] not in SEARCH_MODES:
+        raise ApiError(400, "search_mode must be builtin, remote or off.")
 
 
 async def _body(request: Request) -> dict:
@@ -521,6 +663,7 @@ def create_app(store: SettingsStore, internal_token: str = ""):
     base.router.routes.extend([
         Route("/", app.page),
         Route("/health", app.health),
+        Route("/api/search", app.api_search, methods=["POST"]),
         Route("/api/read", app.api_read, methods=["POST"]),
         Route("/api/crawl", app.api_crawl, methods=["POST"]),
         Route("/api/crawl/{id}", app.api_crawl_get, methods=["GET"]),

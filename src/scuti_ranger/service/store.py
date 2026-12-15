@@ -20,6 +20,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 FIRECRAWL_MODES = ("builtin", "remote", "off")
+SEARCH_MODES = ("builtin", "remote", "off")
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,8 @@ class RangerSettings:
     stealth_enabled: bool = True
     stealth_concurrency: int = 1
     allow_private: bool = False
+    search_mode: str = "builtin"
+    search_url: str = ""
 
 
 def _hash_password(password: str, salt: bytes) -> str:
@@ -86,6 +89,7 @@ class SettingsStore:
         except InvalidToken:
             token = ""  # the key file was replaced: enter the remote token again
         mode = self._get("firecrawl_mode")
+        search_mode = self._get("search_mode")
         try:
             concurrency = int(self._get("stealth_concurrency") or 1)
         except ValueError:
@@ -99,11 +103,13 @@ class SettingsStore:
             stealth_enabled=self._get("stealth_enabled") != "0",
             stealth_concurrency=max(1, min(4, concurrency)),
             allow_private=self._get("allow_private") == "1",
+            search_mode=search_mode if search_mode in SEARCH_MODES else "builtin",
+            search_url=self._get("search_url"),
         )
 
     def save_settings(self, *, firecrawl_mode=None, firecrawl_url=None, firecrawl_token=None,
                       scrapy_enabled=None, stealth_enabled=None, stealth_concurrency=None,
-                      allow_private=None) -> None:
+                      allow_private=None, search_mode=None, search_url=None) -> None:
         """Update only the settings that are provided. `firecrawl_token` None keeps, "" clears."""
         values: dict[str, str] = {}
         if firecrawl_mode is not None:
@@ -124,6 +130,12 @@ class SettingsStore:
             values["stealth_concurrency"] = str(stealth_concurrency)
         if allow_private is not None:
             values["allow_private"] = "1" if allow_private else "0"
+        if search_mode is not None:
+            if search_mode not in SEARCH_MODES:
+                raise ValueError(f"search_mode must be one of {', '.join(SEARCH_MODES)}")
+            values["search_mode"] = search_mode
+        if search_url is not None:
+            values["search_url"] = search_url
         self._put(values)
 
     # --- API tokens -----------------------------------------------------------

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from .blocked import is_blocked
 from .netguard import check_url
+from .search import SearxngSearch
 from .types import (
     AllFailed,
     Attempt,
@@ -18,10 +21,13 @@ from .types import (
     PageMissing,
     ReadResult,
     Refused,
+    SearchError,
+    SearchHit,
 )
 
 _MAX_READ_CHARS = 100_000
 _PER_ENGINE_READ_SECONDS = 30.0
+_MAX_HIT_CHARS = 20_000
 
 
 def _cut(text: str) -> str:
@@ -36,6 +42,7 @@ class Ranger:
         engines: Sequence[Engine] | None = None,
         allow_private: bool = False,
         clock: Callable[[], float] | None = None,
+        searcher: SearxngSearch | None = None,
     ) -> None:
         if engines is None:
             # Imported lazily: engine modules pull in heavy (optional) deps such
@@ -46,6 +53,32 @@ class Ranger:
         self._engines = list(engines)
         self._allow_private = allow_private
         self._clock = clock or time.monotonic
+        self._searcher = searcher
+
+    async def search(self, query: str, limit: int = 5, topic: str = "general", read: int = 0,
+                     timeout: float = 90.0) -> list[SearchHit]:
+        """Search the web; also read the first `read` hits. Slow or failed reads never lose the hits."""
+        if not self._searcher:
+            raise SearchError("unavailable", "No searcher configured")
+        deadline = self._clock() + timeout
+        try:
+            async with asyncio.timeout(timeout):
+                hits = await self._searcher.search(query, limit, topic, timeout=timeout)
+        except TimeoutError as exc:
+            raise SearchError("timeout", "Search timed out") from exc
+        slots = asyncio.Semaphore(2)
+
+        async def fetch(hit: SearchHit) -> SearchHit:
+            try:
+                async with asyncio.timeout(deadline - self._clock()):
+                    async with slots:
+                        result = await self.read(hit.url, timeout=max(0.0, deadline - self._clock()))
+            except Exception:  # refused, missing, failed or out of time: keep the hit without its page
+                return hit
+            return replace(hit, markdown=result.page.markdown[:_MAX_HIT_CHARS])
+
+        count = max(0, read)
+        return list(await asyncio.gather(*(fetch(hit) for hit in hits[:count]))) + hits[count:]
 
     async def read(self, url: str, timeout: float = 120.0) -> ReadResult:
         checked_url = await check_url(url, allow_private=self._allow_private)
@@ -131,3 +164,6 @@ class Ranger:
         for engine in self._engines:
             with contextlib.suppress(Exception):
                 await engine.close()
+        if self._searcher:
+            with contextlib.suppress(Exception):
+                await self._searcher.close()

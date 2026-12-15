@@ -1,0 +1,16 @@
+# Ranger's SearXNG settings. The Dockerfile installs this file as the image's settings template,
+# so the official entrypoint copies it to /etc/searxng/settings.yml in the searxng_config volume on
+# first start and replaces "ultrasecretkey" there with a key it generates. No secret is tracked.
+# Defaults: https://docs.searxng.org/admin/settings/settings.html
+use_default_settings: true
+
+search:
+  # json is what Ranger reads; html stays for the web UI.
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "ultrasecretkey"
+  # Off: Ranger is the only caller, inside the Compose network. The limiter would block its requests.
+  limiter: false

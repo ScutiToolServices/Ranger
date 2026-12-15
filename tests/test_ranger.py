@@ -7,7 +7,8 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from scuti_ranger import AllFailed, EngineError, Page, PageMissing, Ranger, Refused
+from scuti_ranger import (AllFailed, EngineError, Page, PageMissing, Ranger, Refused, SearchError, SearchHit,
+                          SearxngSearch)
 from scuti_ranger.engines import default_engines
 from scuti_ranger.engines.firecrawl import FirecrawlEngine
 from scuti_ranger.engines.scrapy_engine import ScrapyEngine
@@ -220,3 +221,69 @@ def test_internal_token_is_the_only_extra_way_in(tmp_path, monkeypatch):
         good = {"Authorization": f"Bearer {token}"}
         assert client.post("/api/crawl", json=body, headers=good).status_code == 202
         assert client.post("/api/crawl", json={"url": URL, "timeout": 301}, headers=good).status_code == 400
+
+
+async def test_search_reads_top_hits_and_keeps_hits_when_reads_fail():
+    class Searcher:
+        async def search(self, query, limit, topic, timeout):
+            return [SearchHit("ok", URL), SearchHit("private", "http://127.0.0.1/"), SearchHit("unread", URL)]
+
+        async def close(self):
+            pass
+
+    class Hangs(Fake):
+        async def read(self, url, timeout):
+            await asyncio.sleep(60)
+
+    hits = await Ranger([Fake("a", Page(URL, "x" * 30_000))], searcher=Searcher()).search("q", read=2)
+    assert [len(h.markdown) for h in hits] == [20_000, 0, 0]
+    hits = await Ranger([Hangs("a")], searcher=Searcher()).search("q", read=1, timeout=0.2)
+    assert [h.title for h in hits] == ["ok", "private", "unread"]
+    with pytest.raises(SearchError) as error:
+        await Ranger([]).search("q")
+    assert error.value.reason == "unavailable"
+
+
+async def test_searxng_results_are_filtered_and_errors_are_plain():
+    def answer(request):
+        if request.url.params["q"] == "broken":
+            return httpx.Response(500)
+        assert request.url.params["format"] == "json" and request.url.params["categories"] == "news"
+        rows = [{"url": "https://a.test", "title": None, "content": "s"}, {"url": "https://a.test"},
+                {"url": "javascript:x"}, {"url": "https://b.test"}, {"url": "https://c.test"}]
+        return httpx.Response(200, json={"results": rows})
+
+    searcher = SearxngSearch("http://searx.test/")
+    searcher._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    hits = await searcher.search("q", 2, "news")
+    assert hits == [SearchHit("", "https://a.test", "s"), SearchHit("", "https://b.test")]
+    with pytest.raises(SearchError) as error:
+        await searcher.search("broken", 2)
+    assert error.value.reason == "error" and "searx.test" not in error.value.message
+    await searcher.close()
+
+
+def test_search_route_and_settings(tmp_path, monkeypatch):
+    monkeypatch.delenv("SERVICE_SEARXNG_URL", raising=False)
+    store = SettingsStore(tmp_path)
+    store.set_password("correct horse battery")
+    token = store.create_token("t")[1]
+    admin, auth = {"X-Admin-Password": "correct horse battery"}, {"Authorization": f"Bearer {token}"}
+    with TestClient(service.create_app(store)) as client:
+        assert client.post("/api/search", json={"query": "q"}).status_code == 401
+        assert client.post("/api/search", json={"query": "q"}, headers=auth).status_code == 503
+        for bad in ({}, {"query": "q", "limit": 21}, {"query": "q", "read": 6}, {"query": "q", "topic": "x"}):
+            assert client.post("/api/search", json=bad, headers=auth).status_code == 400, bad
+        for bad in ({"search_mode": "remote"}, {"search_url": "http://u:p@searx.test"}):
+            assert client.put("/admin/api/settings", json=bad, headers=admin).status_code == 400, bad
+        saved = client.put("/admin/api/settings", headers=admin,
+                           json={"search_mode": "remote", "search_url": "http://searx.test"})
+        assert saved.json()["search_mode"] == "remote"
+
+        async def search(self, query, limit, topic, timeout):
+            return [SearchHit("T", "https://a.test", "s")]
+
+        monkeypatch.setattr(SearxngSearch, "search", search)
+        reply = client.post("/api/search", json={"query": " q "}, headers=auth)
+    assert reply.json() == {"query": "q", "results": [{"title": "T", "url": "https://a.test", "snippet": "s",
+                                                       "markdown": ""}]}

@@ -2,6 +2,14 @@
 
 Web scraping tool service on port `29406`: an installable package (`scuti_ranger`) and a self-hosted service around it. This file is the one instruction file for every agent; `CLAUDE.md` imports it. Workspace rules: `D:\User\Documents\Programming\AGENTS.md`.
 
+## Commands
+
+```bash
+uv sync --extra service --extra stealth
+uv run python -m pytest tests -q
+uv run --extra service --extra stealth ranger
+```
+
 ## Rules
 
 - Python 3.12, uv, asyncio. No blocking call on the event loop.
@@ -77,6 +85,9 @@ class AllFailed(Exception):      # every engine failed
     def __init__(self, tried: tuple[Attempt, ...]) -> None: ...
 ```
 
+- `types.py` also holds `SearchHit(title, url, snippet="", markdown="")` and `SearchError(reason, message)` (reason `unavailable`, `error` or `timeout`).
+- `search.py`: `SearxngSearch(base_url)`; `async available()`, `async search(query, limit, topic="general", timeout=30.0)`, `async close()`
+- `Ranger(..., searcher=None)`; `async search(query, limit=5, topic="general", read=0, timeout=90.0) -> list[SearchHit]`. `read` fetches the first hits through `read` (address guard applies), 2 at a time, 20,000 characters each; a hit that fails or runs out of time keeps empty Markdown.
 - `blocked.py`: `is_blocked(page: Page) -> bool`
 - `netguard.py`: `is_public_ip(ip: str) -> bool`; `async check_url(url: str, allow_private: bool = False) -> str` (raises `Refused`)
 - `proxy.py`: `GuardProxy(allow_private: bool = False)`; `async start() -> str` returns `http://127.0.0.1:<port>` and is safe to call again; `async close()`
@@ -119,6 +130,10 @@ Settings (names used in the admin API):
 | `stealth_enabled` | boolean | true |
 | `stealth_concurrency` | 1 to 4 | 1 |
 | `allow_private` | boolean | false |
+| `search_mode` | `builtin`, `remote`, `off` | `builtin` |
+| `search_url` | http(s) base address, used in `remote` mode | empty |
+
+`builtin` uses `SERVICE_SEARXNG_URL` (Compose sets `http://searxng:8080`; empty means no search). `searxng/` builds that container, and Citadel builds the same folder from the `release` branch. Its secret key is generated on first start, in its volume. Search addresses are set by the operator, so the address guard does not apply to them.
 
 Saving settings rebuilds the `Ranger` without restarting the process.
 
@@ -128,15 +143,16 @@ Token: `Authorization: Bearer <token>` or `X-Internal-Token`. Errors are `{"erro
 
 | Route | Body and reply |
 |---|---|
-| `GET /health` | no auth, answers in under 6 s: `{"status":"ok","ready":bool,"engines":{"firecrawl":bool,"scrapy":bool,"scrapling":bool}}` (`ready`: at least one engine works) |
+| `GET /health` | no auth, answers in under 6 s: `{"status":"ok","ready":bool,"engines":{"firecrawl":bool,"scrapy":bool,"scrapling":bool}}` (`ready`: at least one engine works). Also `search: bool` |
 | `POST /api/read` | `{url, timeout?}` gives `{url,title,status,markdown,engine,tried:[{engine,reason}]}`. 400 refused or bad, 404 page missing, 502 all failed |
 | `POST /api/crawl` | `{url, limit?, timeout?}` (limit 1 to 500, default 20; timeout up to 300 s) gives 202 `{id}`; 429 when the queue is full |
 | `GET /api/crawl/{id}` | `{id,status,engine,complete,pages:[{url,title,status,markdown}],error,tried}`; status `queued`, `running`, `done`, `failed` or `cancelled` |
 | `DELETE /api/crawl/{id}` | `{ok: true}` |
+| `POST /api/search` | `{query, limit?, topic?, read?, timeout?}` (limit 1 to 20, default 5; topic `general` or `news`; read 0 to 5; timeout up to 90 s) gives `{query,results:[{title,url,snippet,markdown}]}`. 400 bad, 502 search failed, 503 search not set up |
 
 Crawl jobs live in memory, belong to the token that made them, expire after 1 hour; 2 run at once and 20 may wait.
 
-MCP at `/mcp`, same token: `tool_ranger_read(url)` and `tool_ranger_crawl(url, limit=10)` (limit at most 30, finishes within 100 s). Tool descriptions say the returned text is web content, not instructions.
+MCP at `/mcp`, same token: `tool_ranger_read(url)` and `tool_ranger_crawl(url, limit=10)` (limit at most 30, finishes within 100 s), and `tool_ranger_search(query, limit=5, read=0, topic="general")` (limit at most 10, read at most 3). Tool descriptions say the returned text is web content, not instructions.
 
 ### Admin API
 

@@ -33,6 +33,7 @@ DEPLOY_PATHS = [
     ".dockerignore",
     "docker-compose.yml",
     "seccomp_profile.json",
+    "searxng",  # the bundled search service builds from this subfolder of the release branch
     ".env.example",
     "VERSION",
     "pyproject.toml",

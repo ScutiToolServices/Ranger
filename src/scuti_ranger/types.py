@@ -79,3 +79,18 @@ class AllFailed(Exception):
     def __init__(self, tried: tuple[Attempt, ...]) -> None:
         super().__init__(tried)
         self.tried = tried
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    title: str
+    url: str
+    snippet: str = ""
+    markdown: str = ""
+
+
+class SearchError(Exception):
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.message = message

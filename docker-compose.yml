@@ -22,6 +22,8 @@ services:
     environment:
       - SERVICE_HOST=0.0.0.0
       - SERVICE_DATA_DIR=/data
+      # No depends_on on purpose: Ranger must start and serve its other engines with searxng down.
+      - SERVICE_SEARXNG_URL=http://searxng:8080
     volumes:
       - ranger_data:/data
     healthcheck:
@@ -31,5 +33,29 @@ services:
       retries: 3
       start_period: 30s
 
+  searxng:
+    build:
+      context: ./searxng
+      args:
+        SEARXNG_VERSION: ${SERVICE_SEARXNG_VERSION:-2026.12.12-24d2ed53d}
+    image: ranger-searxng:latest
+    container_name: ranger-searxng
+    restart: unless-stopped
+    # No ports: Ranger reaches it on the Compose network only, nothing is published to the host.
+    volumes:
+      # settings.yml (with the secret key generated on first start) and the request cache persist here.
+      - searxng_config:/etc/searxng
+      - searxng_data:/var/cache/searxng
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "/usr/local/searxng/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
+
 volumes:
   ranger_data:
+  searxng_config:
+  searxng_data:

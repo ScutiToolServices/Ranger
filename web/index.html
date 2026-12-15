@@ -166,6 +166,17 @@
             <input id="allow-private" type="checkbox"><label for="allow-private">Allow private and LAN addresses</label>
           </div>
           <p class="hint">A page with hidden instructions can steer an agent to internal addresses.</p>
+          <label for="search-mode">Web search</label>
+          <select id="search-mode">
+            <option value="builtin">Built-in SearXNG</option>
+            <option value="remote">Your own SearXNG</option>
+            <option value="off">Off</option>
+          </select>
+          <p class="hint" id="search-hint">Built-in uses internal instance.</p>
+          <div id="search-url-row" hidden>
+            <label for="search-url">SearXNG URL</label>
+            <input id="search-url" type="text" placeholder="https://example.com">
+          </div>
           <div class="row"><button type="submit">Save settings</button></div>
           <p role="status"></p>
         </form>
@@ -401,12 +412,27 @@ async function loadSettings() {
   $("mode-hint").textContent = settings.firecrawl_mode === "remote"
     ? "Remote sends pages to an external Firecrawl instance."
     : "Built-in uses the local firecrawl-local command.";
+  $("search-mode").value = settings.search_mode || "builtin";
+  $("search-url").value = settings.search_url || "";
+  updateSearchControls();
 }
+
+function updateSearchControls() {
+  const mode = $("search-mode").value;
+  $("search-url-row").hidden = mode !== "remote";
+  $("search-hint").textContent =
+    mode === "builtin" ? "Built-in runs the local SearXNG instance." :
+    mode === "remote" ? "Remote queries your own SearXNG instance at the URL below." :
+    "Web search is disabled. Scraping still works.";
+}
+$("search-mode").addEventListener("change", updateSearchControls);
 
 submit("settings-form", async () => {
   const body = {
     firecrawl_mode: $("mode").value,
     firecrawl_url: $("url").value,
+    search_mode: $("search-mode").value,
+    search_url: $("search-url").value,
     scrapy_enabled: $("scrapy").checked,
     stealth_enabled: $("stealth").checked,
     stealth_concurrency: Number($("concurrency").value || 1),
@@ -436,6 +462,12 @@ async function loadStatus() {
       const tr = document.createElement("tr");
       tr.innerHTML = `<td>${escapeHtml(name)}</td>
         <td><span class="tag ${ok ? "ok" : "no"}">${ok ? "Online" : "Offline"}</span></td>`;
+      tbody.appendChild(tr);
+    }
+    if (data.search != null) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>Web search</td>
+        <td><span class="tag ${data.search ? "ok" : "no"}">${data.search ? "Online" : "Offline"}</span></td>`;
       tbody.appendChild(tr);
     }
     const jobs = data.jobs || {};
