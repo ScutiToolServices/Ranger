@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Web search through SearXNG: `POST /api/search`, the MCP tool `tool_ranger_search` and `Ranger.search` in the package.
+- Docker Compose starts a SearXNG container. The admin page can use your own instead, or turn search off.
+
 ## 0.1.2
 
 - The Docker image no longer holds uv's download cache, so it is smaller.

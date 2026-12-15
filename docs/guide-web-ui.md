@@ -20,6 +20,8 @@ Shows which engines work, and how many crawl jobs are running and waiting. Press
 | Enable stealth (Scrapling) | Headless browser for blocked pages |
 | Stealth concurrency | 1 to 4 browser pages at once. More uses more memory |
 | Allow private and LAN addresses | Off by default. A page with hidden instructions can steer an agent to internal addresses |
+| Web search | Built-in SearXNG (the container Compose starts), your own SearXNG, or off |
+| SearXNG URL | Shown for your own SearXNG. An http or https address without a password in it |
 
 **Save settings** applies them without a restart.
 
