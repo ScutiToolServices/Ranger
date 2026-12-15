@@ -50,9 +50,13 @@ class SettingsStore:
         self._path = data_dir / "ranger.db"
         self._cipher = Fernet(self._load_key(data_dir / "secret.key"))
         with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, name TEXT, "
                        "created INTEGER NOT NULL, token_hash TEXT NOT NULL)")
+            columns = [row[1] for row in db.execute("PRAGMA table_info(tokens)").fetchall()]
+            if "expires" not in columns:
+                db.execute("ALTER TABLE tokens ADD COLUMN expires INTEGER")
 
     @staticmethod
     def _load_key(path: Path) -> bytes:
@@ -140,19 +144,20 @@ class SettingsStore:
 
     # --- API tokens -----------------------------------------------------------
 
-    def create_token(self, name: str) -> tuple[str, str]:
+    def create_token(self, name: str, expires_days: int | None = None) -> tuple[str, str]:
         """Return (id, plaintext) for a new named token. Only its SHA-256 hash is kept."""
         token_id = secrets.token_hex(8)
         token = secrets.token_hex(32)
+        expires = int(time.time() + expires_days * 86400) if expires_days else None
         with closing(self._connect()) as db, db:
-            db.execute("INSERT INTO tokens (id, name, created, token_hash) VALUES (?, ?, ?, ?)",
-                       (token_id, name, int(time.time()), _sha256(token)))
+            db.execute("INSERT INTO tokens (id, name, created, token_hash, expires) VALUES (?, ?, ?, ?, ?)",
+                       (token_id, name, int(time.time()), _sha256(token), expires))
         return token_id, token
 
     def list_tokens(self) -> list[dict]:
         with closing(self._connect()) as db:
-            rows = db.execute("SELECT id, name, created FROM tokens ORDER BY created").fetchall()
-        return [{"id": row[0], "name": row[1], "created": row[2]} for row in rows]
+            rows = db.execute("SELECT id, name, created, expires FROM tokens ORDER BY created").fetchall()
+        return [{"id": row[0], "name": row[1], "created": row[2], "expires": row[3]} for row in rows]
 
     def revoke_token(self, token_id: str) -> bool:
         with closing(self._connect()) as db, db:
@@ -160,13 +165,17 @@ class SettingsStore:
         return result.rowcount > 0
 
     def check_token(self, token: str) -> bool:
-        """True when `token` matches any live token's hash."""
+        """True when `token` matches a live token's hash and is not past its expiry."""
         if not token:
             return False
         digest = _sha256(token)
+        now = int(time.time())
         with closing(self._connect()) as db:
-            rows = db.execute("SELECT token_hash FROM tokens").fetchall()
-        return any(hmac.compare_digest(row[0], digest) for row in rows)
+            rows = db.execute("SELECT token_hash, expires FROM tokens").fetchall()
+        for row_hash, row_expires in rows:
+            if hmac.compare_digest(row_hash, digest):
+                return row_expires is None or row_expires > now
+        return False
 
     # --- admin password and first-run setup ------------------------------------
 

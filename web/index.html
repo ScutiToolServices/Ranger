@@ -94,10 +94,11 @@
     <p class="hint">The setup code is printed to the service log (for Docker: <code>docker compose logs</code>).</p>
     <form id="setup-form">
       <label for="setup-code">Setup code</label>
-      <input id="setup-code" type="text" autocomplete="off" spellcheck="false" required>
+      <input id="setup-code" type="text" autocomplete="off" spellcheck="false" required
+             placeholder="Code from the service log">
       <label for="setup-password">New admin password</label>
       <input id="setup-password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required
-             aria-describedby="setup-password-rule">
+             aria-describedby="setup-password-rule" placeholder="12 to 200 characters">
       <p class="hint" id="setup-password-rule">At least 12 characters. Kept in memory only.</p>
       <div class="row"><button type="submit">Set password</button></div>
       <p role="status"></p>
@@ -109,7 +110,8 @@
     <h2>Sign in</h2>
     <form id="signin-form">
       <label for="signin-password">Admin password</label>
-      <input id="signin-password" type="password" autocomplete="current-password" required>
+      <input id="signin-password" type="password" autocomplete="current-password" required
+             placeholder="Your admin password">
       <div class="row"><button type="submit">Sign in</button></div>
       <p role="status"></p>
     </form>
@@ -146,7 +148,7 @@
           </select>
           <p class="hint" id="mode-hint">Built-in uses the local firecrawl-local command.</p>
           <label for="url">Remote Firecrawl URL</label>
-          <input id="url" type="text" placeholder="https://example.com">
+          <input id="url" type="text" placeholder="http://host.docker.internal:3002">
           <p class="hint">Only used when mode is remote.</p>
           <label for="token">Remote Firecrawl token</label>
           <input id="token" type="password" autocomplete="off">
@@ -175,7 +177,7 @@
           <p class="hint" id="search-hint">Built-in uses internal instance.</p>
           <div id="search-url-row" hidden>
             <label for="search-url">SearXNG URL</label>
-            <input id="search-url" type="text" placeholder="https://example.com">
+            <input id="search-url" type="text" autocomplete="off" placeholder="http://host.docker.internal:8080">
           </div>
           <div class="row"><button type="submit">Save settings</button></div>
           <p role="status"></p>
@@ -218,9 +220,9 @@
         <label for="tryit-token">Access token</label>
         <input id="tryit-token" type="password" autocomplete="off" required>
         <label for="tryit-url">URL</label>
-        <input id="tryit-url" type="text" placeholder="https://example.com" required>
+        <input id="tryit-url" type="text" value="https://example.com" required>
         <label for="tryit-timeout">Timeout (seconds, optional)</label>
-        <input id="tryit-timeout" type="number" min="1" placeholder="120">
+        <input id="tryit-timeout" type="number" min="1" value="120">
         <div class="row"><button type="submit">Read</button></div>
         <p role="status"></p>
       </form>
@@ -232,7 +234,8 @@
       <h2>Change password</h2>
       <form id="password-form">
         <label for="changed-password">New admin password</label>
-        <input id="changed-password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+        <input id="changed-password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required
+               placeholder="12 to 200 characters">
         <p class="hint">At least 12 characters. Kept in memory only.</p>
         <div class="row">
           <button type="submit">Change password</button>
@@ -383,10 +386,14 @@ async function enterAdmin() {
   await loadStatus();
   await loadTokens();
   show("admin");
+  // Not awaited: the page is usable while the temporary token is made, and a failure only says why.
+  ensureTryitToken();
 }
 
 function signOut(message = "") {
+  dropTryitToken();      // while the admin password is still known
   password = "";
+  lastTryitToken = "";
   $("new-token-value").textContent = "";
   $("new-token-shown").hidden = true;
   $("tryit-token").value = "";
@@ -549,32 +556,116 @@ $("done-token").addEventListener("click", () => {
   $("new-token-value").textContent = "";
 });
 
+// ---------- Automatic token for Try it (no pasting) ----------
+
+const TRYIT_TOKEN_NAME = "playground (temporary)";
+let tryitToken = null, tryitTokenId = "", tryitMint = null, lastTryitToken = "", tryitGeneration = 0;
+
+function fillTryitToken() {
+  if (!tryitToken) return;
+  const current = $("tryit-token").value.trim();
+  // Replace only the automatic token (an empty field or our previous one); never a hand-typed value.
+  if (!current || current === lastTryitToken) $("tryit-token").value = tryitToken;
+  lastTryitToken = tryitToken;
+}
+
+async function ensureTryitToken() {
+  const generation = tryitGeneration;
+  const adminPassword = password;
+  tryitMint ??= (async () => {
+    try {
+      for (const row of (await api("admin/api/tokens")).tokens || []) {
+        if (generation !== tryitGeneration) return;
+        if (row.name === TRYIT_TOKEN_NAME) {
+          try {
+            await api(`admin/api/tokens/${encodeURIComponent(row.id)}`, "DELETE");
+          } catch (error) {
+            if (error.status !== 404) throw error;
+          }
+        }
+      }
+      if (generation !== tryitGeneration) return;
+      const made = await api("admin/api/tokens", "POST", { name: TRYIT_TOKEN_NAME, expires_days: 1 });
+      if (generation !== tryitGeneration) {
+        revokeTryitToken(made.id, adminPassword);
+        return;
+      }
+      tryitToken = made.token;
+      tryitTokenId = made.id;
+      fillTryitToken();
+      loadTokens().catch(() => {});   // refresh the table; a failed refresh is not a failed token
+    } catch (error) {
+      if (generation === tryitGeneration) {
+        tryitMint = null;
+        say($("tryit-form"), `Automatic token failed: ${error.message || "could not be made"}.`, "bad");
+      }
+    }
+  })();
+  return tryitMint;
+}
+
+function revokeTryitToken(id, adminPassword) {
+  if (id && adminPassword) {
+    fetch(`admin/api/tokens/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Password": adminPassword },
+      keepalive: true,
+    }).catch(() => {});
+  }
+}
+
+function dropTryitToken() {
+  tryitGeneration++;
+  revokeTryitToken(tryitTokenId, password);
+  tryitToken = null;
+  tryitTokenId = "";
+  tryitMint = null;
+}
+
 // ---------- Try it (POST /api/read, plain text output only) ----------
+
+function renderRead(data) {
+  let text = "";
+  text += `URL: ${data.url}\n`;
+  text += `Title: ${data.title || ""}\n`;
+  text += `Status: ${data.status}\n`;
+  text += `Engine: ${data.engine}\n`;
+  if (data.tried && data.tried.length) {
+    text += `Attempts:\n`;
+    for (const attempt of data.tried) {
+      text += `  - ${attempt.engine}: ${attempt.reason}\n`;
+    }
+  }
+  text += `\n--- Markdown ---\n`;
+  text += data.markdown || "";
+  return text;
+}
 
 submit("tryit-form", async () => {
   const out = $("tryit-out");
   out.hidden = true;
   out.textContent = "";
+  const body = { url: $("tryit-url").value.trim() };
+  const timeout = $("tryit-timeout").value;
+  if (timeout) body.timeout = Number(timeout);
+  const field = $("tryit-token");
+  let token = field.value.trim();
+  const wasAuto = Boolean(tryitToken) && token === lastTryitToken;
   try {
-    const body = { url: $("tryit-url").value.trim() };
-    const timeout = $("tryit-timeout").value;
-    if (timeout) body.timeout = Number(timeout);
-    const data = await api("api/read", "POST", body, false, $("tryit-token").value.trim());
-    let text = "";
-    text += `URL: ${data.url}\n`;
-    text += `Title: ${data.title || ""}\n`;
-    text += `Status: ${data.status}\n`;
-    text += `Engine: ${data.engine}\n`;
-    if (data.tried && data.tried.length) {
-      text += `Attempts:\n`;
-      for (const attempt of data.tried) {
-        text += `  - ${attempt.engine}: ${attempt.reason}\n`;
-      }
+    let data;
+    try {
+      data = await api("api/read", "POST", body, false, token);
+    } catch (error) {
+      // 401 while the field still holds our automatic token: another tab replaced it, or it was revoked or expired. Mint a new one and retry once.
+      if (error.status !== 401 || !wasAuto) throw error;
+      tryitToken = null; tryitTokenId = ""; tryitMint = null;
+      await ensureTryitToken();
+      token = field.value.trim();
+      if (!tryitToken || token !== tryitToken) throw error;   // mint failed or field not filled: do not retry
+      data = await api("api/read", "POST", body, false, token);
     }
-    text += `\n--- Markdown ---\n`;
-    text += data.markdown || "";
     // Plain text only: never insert as HTML.
-    out.textContent = text;
+    out.textContent = renderRead(data);
     out.hidden = false;
     return "Read complete.";
   } catch (error) {
@@ -617,6 +708,13 @@ submit("signin-form", async () => {
 
 $("btn-signout").addEventListener("click", () => signOut());
 $("btn-signout-form").addEventListener("click", () => signOut());
+
+// The temporary token must not outlive the page: delete it when the tab goes away.
+window.addEventListener("pagehide", dropTryitToken);
+// A page restored from the back/forward cache lost its token server-side: make a new one.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && password) ensureTryitToken();
+});
 
 // ---------- Boot ----------
 
