@@ -12,6 +12,7 @@ import contextlib
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import time
 from pathlib import Path
@@ -19,7 +20,8 @@ from urllib.parse import urlsplit
 
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from scuti_ranger.chain import AllFailed, PageMissing, Ranger, Refused
 from scuti_ranger.engines.firecrawl import FirecrawlEngine
@@ -35,8 +37,10 @@ from .store import FIRECRAWL_MODES, SEARCH_MODES, SettingsStore, _sha256
 
 logger = logging.getLogger(__name__)
 
-# The admin page (web/index.html) lives at the project root and is written by task 1E.
+# Built from frontend/ into the project root.
 PAGE = Path(__file__).resolve().parents[3] / "web" / "index.html"
+# Windows can register .js as plain text, which browsers refuse for a module.
+mimetypes.add_type("text/javascript", ".js")
 MAX_BODY_BYTES = 5 * 1024 * 1024
 MIN_PASSWORD = 12
 MAX_PASSWORD = 200
@@ -666,6 +670,7 @@ def create_app(store: SettingsStore, internal_token: str = ""):
 
     base.router.routes.extend([
         Route("/", app.page),
+        Mount("/assets", StaticFiles(directory=PAGE.parent / "assets", check_dir=False)),
         Route("/health", app.health),
         Route("/api/search", app.api_search, methods=["POST"]),
         Route("/api/read", app.api_read, methods=["POST"]),
