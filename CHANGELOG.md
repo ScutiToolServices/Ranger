@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The admin page is rebuilt in the look of the other consoles, with light and dark mode and a phone layout. Its pages are Overview, Playground, Engines, Tokens and Settings.
 - An engine that is turned off shows as **Off**, not as offline.
