@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import re
 import sqlite3
 import time
 
@@ -153,6 +154,17 @@ async def test_jobs_cancel_running_and_queued_and_stop():
     assert (await jobs.get(waiting, "me"))["status"] == "cancelled"
     await _until(jobs, second, "running")
     await asyncio.wait_for(jobs.stop(), 5)  # a running crawl must not hang shutdown
+
+
+def test_page_and_its_files(tmp_path):
+    client = TestClient(service.create_app(SettingsStore(tmp_path)))
+    page = client.get("/")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+    # A stale build names files that are not there: a blank page.
+    files = re.findall(r'(?:src|href)="\./(assets/[^"]+)"', page.text)
+    assert len(files) == 2
+    types = {client.get(f"/{name}").headers["content-type"].split(";")[0] for name in files}
+    assert types == {"text/javascript", "text/css"}
 
 
 def test_service_setup_tokens_read_and_mcp(tmp_path, monkeypatch):

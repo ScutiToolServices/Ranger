@@ -25,7 +25,7 @@ More: [deployment.md](deployment.md), [admin page guide](docs/guide-web-ui.md), 
 
 ## Admin page
 
-See which engines work, set them, make access tokens, try a read and change the password. Each card is described in [the web UI guide](docs/guide-web-ui.md).
+See which engines work, set them, make access tokens, try a read and change the password. The page has light and dark mode and a phone layout. Each page is described in [the web UI guide](docs/guide-web-ui.md).
 
 ## Run on this machine
 
@@ -103,6 +103,8 @@ hits = await ranger.search("query", limit=5, read=2)
 ```
 uv run python -m pytest tests -q
 ```
+
+The admin page is a Vue app in `frontend/`; its build in `web/` is part of the repo, so running Ranger needs no Node. After a change there: `pnpm install`, `pnpm test`, `pnpm build`.
 
 ## Documentation
 

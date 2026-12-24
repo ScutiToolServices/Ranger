@@ -7,7 +7,7 @@ One process on `127.0.0.1:29406`.
 - uv (`winget install astral-sh.uv`) and Python 3.12 or newer.
 - For built-in Firecrawl, the `firecrawl-local` command: `cargo install firecrawl-local --version 0.1.1 --locked`. Without it, Firecrawl shows as offline and Scrapy goes first.
 
-- For web search, your own SearXNG with the `json` format enabled. Set it on the admin page as **Your own SearXNG**. Without it, search is off.
+- For web search, your own SearXNG with the `json` format enabled. Set it on the admin page in **Engines**, **Web search**, **Own server**. Without it, search is off.
 
 ## Start
 
